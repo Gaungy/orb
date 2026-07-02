@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Music Orb Player</title>
+<style>html,body{margin:0;padding:0;background:#000;overflow:hidden}#p{width:100%;height:100%}</style>
+</head>
+<body>
+<div id="p"></div>
+<script>
+/*
+  Music Orb — hosted YouTube player.
+
+  Host this file at a real URL (GitHub Pages / Netlify / Cloudflare Pages) and point
+  the GMod convar `tw_music_orb_player_url` at it. GMod loads it with DHTML:OpenURL,
+  which gives it a REAL web origin — that's what avoids YouTube "Error 153" (the null
+  origin from DHTML:SetHTML is what broke the old inline player).
+
+  GMod drives it via QueueJavascript:  load(videoId, startSeconds) / setvol(0-100) / stop()
+  It autoplays MUTED (always allowed), then unmutes once actually PLAYING.
+*/
+var player = null, ready = false, pending = null, wantVol = 100, started = false;
+
+function apply() {
+  if (!ready || !pending) return;
+  started = false;
+  try {
+    player.loadVideoById({ videoId: pending.id, startSeconds: pending.seek || 0 });
+    player.mute();          // muted autoplay is always permitted by Chromium
+    player.playVideo();
+  } catch (e) {}
+}
+
+function tryUnmute() {
+  if (!ready || !started) return;
+  try {
+    if (wantVol > 0) { player.unMute(); player.setVolume(wantVol); }
+    else { player.mute(); }
+  } catch (e) {}
+}
+
+/* ---- called from GMod (QueueJavascript) ---- */
+function load(id, seek) { pending = { id: id, seek: seek || 0 }; apply(); }
+function setvol(v)      { wantVol = v; tryUnmute(); }
+function stop()         { try { if (ready) player.stopVideo(); } catch (e) {} pending = null; started = false; }
+
+function onState(e)   { if (e.data === 1) { started = true; tryUnmute(); } }   // 1 = PLAYING
+function onBlocked()  { try { player.mute(); player.playVideo(); } catch (e) {} }
+function onErr(e)     { /* 101/150 embedding-disabled, 100 not-found, 2 bad-id */ }
+
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player('p', {
+    width: '400', height: '300',
+    playerVars: { autoplay: 1, mute: 1, controls: 0, disablekb: 1, fs: 0,
+                  playsinline: 1, rel: 0, modestbranding: 1 },
+    events: { onReady: function () { ready = true; apply(); },
+              onStateChange: onState, onError: onErr, onAutoplayBlocked: onBlocked }
+  });
+}
+
+var s = document.createElement('script');
+s.src = 'https://www.youtube.com/iframe_api';
+document.head.appendChild(s);
+</script>
+</body>
+</html>
